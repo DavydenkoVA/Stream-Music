@@ -1,0 +1,10 @@
+.build/
+artifacts/
+**/bin/
+**/obj/
+node_modules/
+.runtime/
+extension/dist/
+test.miucommand
+brief
+imports/mixitup/*.png
