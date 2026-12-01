@@ -1,0 +1,117 @@
+{
+  "$type": "MixItUp.Base.Model.Commands.ChatCommandModel, MixItUp.Base",
+  "IncludeExclamation": true,
+  "Wildcards": false,
+  "ID": "e8d21787-dabb-9a0a-a0c3-1de7f21a0f61",
+  "Name": "Stream Music — song",
+  "Type": 1,
+  "IsEnabled": true,
+  "Unlocked": false,
+  "IsEmbedded": false,
+  "GroupName": "Stream Music",
+  "Triggers": [
+    "song"
+  ],
+  "Requirements": {
+    "$type": "MixItUp.Base.Model.Requirements.RequirementsSetModel, MixItUp.Base",
+    "Requirements": [
+      {
+        "$type": "MixItUp.Base.Model.Requirements.RoleRequirementModel, MixItUp.Base",
+        "StreamingPlatform": 99999,
+        "UserRole": 100,
+        "UserRoleList": [],
+        "SubscriberTier": 1,
+        "YouTubeMembershipLevelID": null,
+        "TrovoCustomRole": null,
+        "PatreonBenefitID": ""
+      },
+      {
+        "$type": "MixItUp.Base.Model.Requirements.CooldownRequirementModel, MixItUp.Base",
+        "Type": 0,
+        "IndividualAmount": 0,
+        "GroupName": null
+      },
+      {
+        "$type": "MixItUp.Base.Model.Requirements.ArgumentsRequirementModel, MixItUp.Base",
+        "Items": [],
+        "AssignToSpecialIdentifiers": false
+      },
+      {
+        "$type": "MixItUp.Base.Model.Requirements.ThresholdRequirementModel, MixItUp.Base",
+        "Amount": 0,
+        "TimeSpan": 0,
+        "RunForEachUser": false
+      },
+      {
+        "$type": "MixItUp.Base.Model.Requirements.SettingsRequirementModel, MixItUp.Base",
+        "DeleteChatMessageWhenRun": false,
+        "DontDeleteChatMessageWhenRun": false,
+        "ShowOnChatContextMenu": false
+      }
+    ]
+  },
+  "Actions": [
+    {
+      "$type": "MixItUp.Base.Model.Actions.SpecialIdentifierActionModel, MixItUp.Base",
+      "SpecialIdentifierName": "webrequestresult",
+      "ReplacementText": "__STREAM_MUSIC_NO_RESPONSE__",
+      "MakeGloballyUsable": false,
+      "ShouldProcessMath": false,
+      "ReplaceSpecialIdentifiersInFunctions": false,
+      "ID": "05f96742-066d-a239-0fda-8aba82dbd1b4",
+      "Name": "Пометить отсутствие ответа",
+      "Type": 12,
+      "Enabled": true
+    },
+    {
+      "$type": "MixItUp.Base.Model.Actions.WebRequestActionModel, MixItUp.Base",
+      "Url": "http://127.0.0.1:17845/api/song",
+      "ResponseType": 0,
+      "JSONToSpecialIdentifiers": {
+        "$type": "System.Collections.Generic.Dictionary`2[[System.String, System.Private.CoreLib],[System.String, System.Private.CoreLib]], System.Private.CoreLib"
+      },
+      "HttpMethod": 0,
+      "CustomHeaders": {
+        "$type": "System.Collections.Generic.Dictionary`2[[System.String, System.Private.CoreLib],[System.String, System.Private.CoreLib]], System.Private.CoreLib"
+      },
+      "RequestBody": "",
+      "ID": "0029bcb4-e84e-01fd-885e-f82debbd2d70",
+      "Name": "Stream Music: song",
+      "Type": 11,
+      "Enabled": true
+    },
+    {
+      "$type": "MixItUp.Base.Model.Actions.ConditionalActionModel, MixItUp.Base",
+      "CaseSensitive": false,
+      "Operator": 0,
+      "RepeatWhileTrue": false,
+      "Clauses": [
+        {
+          "$type": "MixItUp.Base.Model.Actions.ConditionalClauseModel, MixItUp.Base",
+          "ComparisionType": 1,
+          "Value1": "$webrequestresult",
+          "Value2": "__STREAM_MUSIC_NO_RESPONSE__",
+          "Value3": ""
+        }
+      ],
+      "CommandID": "00000000-0000-0000-0000-000000000000",
+      "Actions": [
+        {
+          "$type": "MixItUp.Base.Model.Actions.ChatActionModel, MixItUp.Base",
+          "ChatText": "$webrequestresult",
+          "SendAsStreamer": false,
+          "IsWhisper": false,
+          "WhisperUserName": null,
+          "ID": "40c381eb-ba3c-5118-129c-f4056edb691b",
+          "Name": "Ответ в чат",
+          "Type": 1,
+          "Enabled": true
+        }
+      ],
+      "ID": "4ae90c5d-58d2-cb51-6c74-8bdd88df7491",
+      "Name": "Ответить, если ответ непустой",
+      "Type": 17,
+      "Enabled": true
+    }
+  ]
+}
