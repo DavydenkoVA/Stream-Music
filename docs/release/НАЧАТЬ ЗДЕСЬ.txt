@@ -1,7 +1,7 @@
-STREAM MUSIC 0.2.0 — быстрый старт
+STREAM MUSIC 0.2.1 — быстрый старт
 
 1. Распакуйте весь архив.
-2. Запустите Установщик\StreamMusic-Setup-0.2.0.exe.
+2. Запустите Установщик\StreamMusic-Setup-0.2.1.exe.
 3. Откройте http://127.0.0.1:17845/
 4. Chrome → chrome://extensions → Режим разработчика → Загрузить распакованное расширение.
    Выберите %LOCALAPPDATA%\StreamMusic\app\extension.

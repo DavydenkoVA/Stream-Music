@@ -43,7 +43,7 @@ export async function pageCommand(kind: string, payload: any = {}, operationId =
     return {videoId:current(), title:data.title ?? '', artist:data.author ?? '',
       thumbnail:thumbnails.at(-1)?.url ?? (current() ? `https://i.ytimg.com/vi/${current()}/hqdefault.jpg` : ''),
       playing:playing(), paused:playerState === 2, playlistLoaded:!!playlistId && !!current() && [1,2,3].includes(playerState),
-      queueReadable:view.readable, upcoming:view.upcoming, sessionId:session, ended:[...facts], completionProtocol:1, adapterVersion:'0.2.0',
+      queueReadable:view.readable, upcoming:view.upcoming, sessionId:session, ended:[...facts], completionProtocol:1, adapterVersion:'0.2.1',
       error:!player ? 'Плеер не найден' : !store ? 'Очередь YouTube Music пока недоступна' : ''};
   }
   if (!player) return fail('Откройте YouTube Music и запустите плейлист.');
@@ -123,7 +123,9 @@ export async function pageCommand(kind: string, payload: any = {}, operationId =
       const queueDuration = parts.length && parts.slice(1).every((part: number) => part < 60) ? parts.reduce((total: number, part: number) => total * 60 + part, 0) : 0;
       const badges = JSON.stringify(renderer.badges ?? []);
       if (renderer.isLive === true || /LIVE|live_now/i.test(badges)) return fail('Эфиры и треки без известной длительности не принимаются.');
-      if (renderer.isPlayable === true && queueDuration > 0 && text(renderer.title))
+      // Current YTM omits isPlayable for normal queue entries. Explicit false was
+      // rejected above; complete queue metadata is enough without a /player call.
+      if (queueDuration > 0 && text(renderer.title))
         return {ok:true,track:{videoId,title:text(renderer.title),artist:text(renderer.longBylineText) || text(renderer.shortBylineText),durationSeconds:queueDuration,
           thumbnail:renderer.thumbnail?.thumbnails?.at(-1)?.url ?? ''}};
       stage = 'метаданные';

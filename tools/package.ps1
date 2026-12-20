@@ -42,5 +42,5 @@ $compiler = @('C:\Program Files\Inno Setup 7\ISCC.exe','C:\Program Files (x86)\I
 if (-not $compiler) { throw 'Inno Setup compiler not found' }
 & $compiler '/Qp' "/DSourceDir=$output" (Join-Path $projectRoot 'installer\StreamMusic.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
-Compress-Archive -Path (Join-Path $projectRoot 'extension\dist\*') -DestinationPath (Join-Path $projectRoot 'artifacts\StreamMusic-Chrome-0.2.0.zip') -Force
+Compress-Archive -Path (Join-Path $projectRoot 'extension\dist\*') -DestinationPath (Join-Path $projectRoot 'artifacts\StreamMusic-Chrome-0.2.1.zip') -Force
 Compress-Archive -LiteralPath $commandFiles -DestinationPath (Join-Path $projectRoot 'artifacts\StreamMusic-MixItUp-Commands.zip') -Force

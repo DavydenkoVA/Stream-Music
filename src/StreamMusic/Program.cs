@@ -55,7 +55,7 @@ app.Use(async (context, next) =>
 app.UseWebSockets(new() { KeepAliveInterval = TimeSpan.FromSeconds(15) });
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.MapGet("/health", () => Results.Ok(new { status = "ok", version = "0.2.0" }));
+app.MapGet("/health", () => Results.Ok(new { status = "ok", version = "0.2.1" }));
 app.MapGet("/api/setup", () => new { apiKey, address, widgetUrl = address + "/overlay.html" });
 app.MapGet("/api/state", () => engine.View());
 app.MapGet("/api/now", () => { var state = engine.View(); return new { visible = state.Connected && state.Player.Playing, player = state.Player, artworkUrl = artwork.Url(state.Player.VideoId) }; });

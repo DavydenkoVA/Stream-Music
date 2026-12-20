@@ -4,7 +4,7 @@
 [Setup]
 AppId={{949744B6-16D9-4509-8BB0-70C24186ED7A}
 AppName=Stream Music
-AppVersion=0.2.0
+AppVersion=0.2.1
 DefaultDirName={localappdata}\StreamMusic\app
 DefaultGroupName=Stream Music
 PrivilegesRequired=lowest
@@ -12,7 +12,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 OutputDir=..\artifacts
-OutputBaseFilename=StreamMusic-Setup-0.2.0
+OutputBaseFilename=StreamMusic-Setup-0.2.1
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

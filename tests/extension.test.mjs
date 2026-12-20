@@ -82,6 +82,24 @@ test('validation preserves stage and plain-object rejection details',async()=>{
  const f=fixture();f.app.networkManager.fetch=async()=>{throw {message:'Network unavailable'};};
  const result=await pageCommand('validate',{videoId:f.ids.a});assert.equal(result.ok,false);assert.match(result.error,/добавление в очередь.*Network unavailable/);
 });
+test('live YTM queue metadata without isPlayable does not trigger the failing player request',async()=>{
+ const f=fixture();let playerCalls=0;
+ f.app.networkManager.fetch=async(endpoint,body)=>{
+  if(endpoint==='/player'){
+   playerCalls++;
+   return {playabilityStatus:{status:'UNPLAYABLE',reason:'Необходимо перезагрузить страницу.'},videoDetails:{videoId:body.videoId}};
+  }
+  const renderer={videoId:body.videoIds[0],title:{runs:[{text:'Chicken Attack (feat. Исии, Такэо)'}]},lengthText:{runs:[{text:'3:59'}],accessibility:{accessibilityData:{label:'3 минуты 59 секунд'}}}};
+  return {queueDatas:[{content:{playlistPanelVideoRenderer:renderer}}]};
+ };
+ const result=await pageCommand('validate',{videoId:'miomuSGoPzI'});
+ assert.equal(result.ok,true);assert.equal(result.track.durationSeconds,239);assert.equal(playerCalls,0);assert.equal(f.calls.length,0);
+});
+test('explicitly unavailable queue entry is rejected even with title and duration',async()=>{
+ const f=fixture();
+ f.app.networkManager.fetch=async(_,body)=>({queueDatas:[{content:{playlistPanelVideoRenderer:{videoId:body.videoIds[0],isPlayable:false,title:{simpleText:'Unavailable'},lengthText:{simpleText:'3:59'}}}}]});
+ assert.equal((await pageCommand('validate',{videoId:f.ids.a})).ok,false);assert.equal(f.calls.length,0);
+});
 test('native removal affects only matching upcoming track and is safe to retry',async()=>{
  const f=fixture();const result=await pageCommand('remove',{videoId:f.ids.y});assert.equal(result.ok,true);
  assert.deepEqual(f.state.queue.items.map(x=>x.playlistPanelVideoRenderer.videoId),[f.ids.x]);assert.equal(f.clicks,0);
