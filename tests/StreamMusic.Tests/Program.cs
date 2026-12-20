@@ -211,7 +211,9 @@ await Test("Snapshot arriving before skip acknowledgement cannot reinsert the sk
     var (engine,bridge,_)=Create();await engine.RequestAsync(Link("a"));await engine.RequestAsync(Link("b"));
     await engine.PumpAsync();engine.Observe(Snapshot(Id("a")));await engine.PumpAsync();
     bridge.BeforeSkip=async()=>{engine.Observe(Snapshot(Id("b")));await engine.PumpAsync();};
-    await engine.SkipAsync(default);engine.Observe(Snapshot(Id("b")));
+    await engine.SkipAsync(default);
+    Equal(Id("b"),engine.View().Active?.Request.Track.VideoId);
+    engine.Observe(Snapshot(Id("b")));
     Equal(Id("b"),engine.View().Active?.Request.Track.VideoId);Equal(0,engine.View().Waiting.Length);
     Equal(2,bridge.Calls.Count(x=>x.Kind=="insert"));
 });

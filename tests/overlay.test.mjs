@@ -24,7 +24,7 @@ test('OBS cover uses local image once, never the external thumbnail',async()=>{
  state.visible=false;await interval();assert.equal(elements.card.hidden,true);
 });
 
-test('long title scrolls at 40 px/s with pauses and polling does not restart it',async()=>{
+test('long title scrolls both ways at 40 px/s with pauses and polling does not restart it',async()=>{
  const elements=Object.fromEntries(['card','cover','title','titleText','artist'].map(id=>[id,{hidden:false,textContent:''}]));
  let animations=[],cancelled=0,interval;
  elements.title.clientWidth=200;elements.titleText.scrollWidth=600;
@@ -35,7 +35,12 @@ test('long title scrolls at 40 px/s with pauses and polling does not restart it'
  vm.runInContext(await readFile(new URL('../src/StreamMusic/wwwroot/overlay.js',import.meta.url),'utf8'),context);
  await new Promise(resolve=>setImmediate(resolve));
  const before=animations.length;await interval();await interval();assert.equal(animations.length,before);
- assert.equal(animations.at(-1).options.duration,13000);assert.equal(animations.at(-1).frames[1].offset,1000/13000);
+ assert.equal(animations.at(-1).options.duration,23000);assert.equal(animations.at(-1).frames[1].offset,1000/23000);
  assert.equal(animations.at(-1).frames[2].transform,'translateX(-400px)');
+ assert.equal(animations.at(-1).frames[2].offset,11000/23000);
+ assert.equal(animations.at(-1).frames[3].offset,13000/23000);
+ assert.equal(animations.at(-1).frames[3].transform,'translateX(-400px)');
+ assert.equal(animations.at(-1).frames[4].transform,'translateX(0)');
+ assert.equal(animations.at(-1).frames[4].offset,1);
  elements.titleText.scrollWidth=100;await interval();assert.ok(cancelled>0);assert.equal(animations.length,before);
 });

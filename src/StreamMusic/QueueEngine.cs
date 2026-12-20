@@ -82,15 +82,7 @@ public sealed class QueueEngine
                     Event("Нет подтверждения завершения; заказ возвращён первым: " + active.Request.Track.Title);
                 }
             }
-            var starting = state.Waiting.FirstOrDefault(x => x.Track.VideoId == player.VideoId);
-            if (state.Active is null && starting is not null && player.Playing)
-            {
-                state.Waiting.Remove(starting);
-                state.Active = new(starting, player.SessionId);
-                state.PlaybackSessions[starting.Id] = player.SessionId;
-                if (state.Transfer?.RequestId == starting.Id) state.Transfer = null;
-                problem = null;
-            }
+            StartObservedRequest();
             if (state.Transfer is { } transfer)
             {
                 var queued = player.Upcoming?.Contains(transfer.VideoId) == true;
@@ -108,6 +100,18 @@ public sealed class QueueEngine
                 else if (!transfer.Confirmed) problem = "Результат передачи неизвестен. Ожидаем сверки с вкладкой.";
             }
             Save();
+        }
+    }
+    private void StartObservedRequest()
+    {
+        var starting = state.Waiting.FirstOrDefault(x => x.Track.VideoId == player.VideoId);
+        if (state.Active is null && starting is not null && player.Playing)
+        {
+            state.Waiting.Remove(starting);
+            state.Active = new(starting, player.SessionId);
+            state.PlaybackSessions[starting.Id] = player.SessionId;
+            if (state.Transfer?.RequestId == starting.Id) state.Transfer = null;
+            problem = null;
         }
     }
     public async Task<Reply> RequestAsync(string? url, CancellationToken cancellation = default, string? requestedBy = null)
@@ -336,6 +340,9 @@ public sealed class QueueEngine
                 if (state.Transfer?.RequestId == active.Request.Id) state.Transfer = null;
                 Event("Заказ пропущен командой: " + active.Request.Track.Title); Save();
             }
+            // A new-track snapshot can arrive before the skip acknowledgement.
+            // Promote that known current order now so another immediate skip has its request ID.
+            if (result.Ok) { StartObservedRequest(); Save(); }
         }
         return new(result.Ok, result.Ok ? "Трек пропущен." : result.Error);
     }

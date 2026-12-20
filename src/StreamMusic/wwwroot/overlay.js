@@ -11,12 +11,13 @@ function scrollTitle() {
   scrollAnimation?.cancel();
   if (card.hidden || distance < 1) return;
   const travel = distance / 40 * 1000;
-  const duration = 1000 + travel + 2000;
+  const duration = 1000 + travel + 2000 + travel;
   scrollAnimation = titleText.animate([
     {transform:'translateX(0)',offset:0},
     {transform:'translateX(0)',offset:1000/duration},
     {transform:`translateX(-${distance}px)`,offset:(1000+travel)/duration},
-    {transform:`translateX(-${distance}px)`,offset:1}
+    {transform:`translateX(-${distance}px)`,offset:(1000+travel+2000)/duration},
+    {transform:'translateX(0)',offset:1}
   ],{duration,iterations:Infinity,easing:'linear'});
 }
 new ResizeObserver(scrollTitle).observe(title);
