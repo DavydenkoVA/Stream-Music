@@ -96,7 +96,7 @@ async function connect() {
     let counted = false;
     try {
       command = JSON.parse(event.data);
-      if (!['validate','insert','skip','watch'].includes(command.kind) || typeof command.id !== 'string') return;
+      if (!['validate','insert','skip','watch','remove'].includes(command.kind) || typeof command.id !== 'string') return;
       if (localGeneration !== generation) return;
       activeCommands++; counted = true;
       let result;

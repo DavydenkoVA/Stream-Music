@@ -2,7 +2,8 @@ namespace StreamMusic;
 
 public record Track(string VideoId, string Title, string Artist, int DurationSeconds, string Thumbnail = "");
 public record RequestItem(string Id, Track Track, DateTimeOffset CreatedAt, string? RequestedBy = null);
-public record Limits(int QueueLimit = 10, int MaxDurationSeconds = 600);
+public record Limits(int QueueLimit = 10, int MaxDurationSeconds = 600, int SkipVotes = 3);
+public record PendingRemoval(RequestItem Request);
 public record Transfer(string RequestId, string VideoId, string BaselineVideoId, string OperationId, bool Confirmed = false, string SessionId = "");
 public record ActiveRequest(RequestItem Request, string SessionId);
 public record PlaybackFact(string RequestId, string SessionId);
@@ -15,17 +16,19 @@ public class SavedState
     public ActiveRequest? Active { get; set; }
     public Dictionary<string, string> PlaybackSessions { get; set; } = [];
     public List<string> Events { get; set; } = [];
+    public List<PendingRemoval> Removals { get; set; } = [];
 }
 public record PlayerSnapshot(
     string VideoId = "", string Title = "", string Artist = "", string Thumbnail = "",
     bool Playing = false, bool Paused = false, bool PlaylistLoaded = false,
     bool QueueReadable = false, string[]? Upcoming = null, string SessionId = "", string Error = "",
-    int? TabId = null, string TabTitle = "", string TabUrl = "", PlaybackFact[]? Ended = null, int CompletionProtocol = 0);
+    int? TabId = null, string TabTitle = "", string TabUrl = "", PlaybackFact[]? Ended = null, int CompletionProtocol = 0, string AdapterVersion = "");
 public record Reply(bool Ok, string Message);
 public record Validation(bool Ok, string Error, Track? Track);
 public record CommandResult(bool Ok, string Error = "", Track? Track = null, bool Uncertain = false, PlaybackFact? Skipped = null);
 public record PanelState(bool Connected, PlayerSnapshot Player, RequestItem[] Waiting, Limits Limits,
-    Transfer? Transfer, string[] Events, string? Problem, ActiveRequest? Active = null);
+    Transfer? Transfer, string[] Events, string? Problem, ActiveRequest? Active = null,
+    PendingRemoval[]? Removals = null, int SkipVoteCount = 0);
 
 public static class VideoLink
 {

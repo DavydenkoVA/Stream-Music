@@ -55,7 +55,7 @@ app.Use(async (context, next) =>
 app.UseWebSockets(new() { KeepAliveInterval = TimeSpan.FromSeconds(15) });
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.MapGet("/health", () => Results.Ok(new { status = "ok", version = "0.1.0" }));
+app.MapGet("/health", () => Results.Ok(new { status = "ok", version = "0.2.0" }));
 app.MapGet("/api/setup", () => new { apiKey, address, widgetUrl = address + "/overlay.html" });
 app.MapGet("/api/state", () => engine.View());
 app.MapGet("/api/now", () => { var state = engine.View(); return new { visible = state.Connected && state.Player.Playing, player = state.Player, artworkUrl = artwork.Url(state.Player.VideoId) }; });
@@ -89,7 +89,8 @@ app.MapPost("/api/request", async (HttpContext context) =>
     var reply = await engine.RequestAsync(link, context.RequestAborted, user);
     return Results.Text(reply.Message);
 });
-app.MapPost("/api/skip", async (HttpContext context) => Results.Text((await engine.SkipAsync(context.RequestAborted)).Message));
+app.MapPost("/api/skip", async Task<IResult> (HttpContext context) => Results.Text((await engine.VoteSkipAsync(context.Request.Query["user"].FirstOrDefault(), context.RequestAborted)).Message));
+app.MapPost("/api/player/skip", async Task<IResult> (HttpContext context) => Results.Text((await engine.SkipAsync(context.RequestAborted)).Message));
 app.MapDelete("/api/queue", () => engine.Remove());
 app.MapDelete("/api/queue/{id}", (string id) => engine.Remove(id));
 app.MapPut("/api/settings", (Limits limits) => engine.Configure(limits));

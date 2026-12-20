@@ -9,7 +9,7 @@ function fixture({paused=false,live=false,available=true}={}) {
   const state={queue:{items:[entry(ids.x,true),entry(ids.y)],nextQueueItemId:3,shuffleEnabled:true,playlistId:'PL-test'}};
   const calls=[];
   const player={getVideoData:()=>({video_id:current,title:'Title',author:'Artist'}),getPlayerState:()=>playerState,getPlaylistId:()=> 'PL-test',getAdState:()=>-1};
-  const queue={queue:{store:{store:{getState:()=>state}}},dispatch:command=>{calls.push(command);state.queue.items.splice(command.payload.index,0,...command.payload.items);}};
+  const queue={queue:{store:{store:{getState:()=>state}}},dispatch:command=>{calls.push(command);if(command.type==='REMOVE_ITEM')state.queue.items.splice(command.payload,1);else state.queue.items.splice(command.payload.index,0,...command.payload.items);}};
   const app={networkManager:{fetch:async(endpoint,body)=> endpoint==='/player'?{playabilityStatus:{status:available?'OK':'ERROR'},videoDetails:{videoId:body.videoId,title:'Заказ',author:'Автор',lengthSeconds:'123',isLiveContent:live}}:{queueDatas:[{content:entry(body.videoIds[0])}]}}};
   let clicks=0;
   const media=new EventTarget();media.ended=false;
@@ -67,4 +67,27 @@ test('skip returns a request-specific fact only after the current video changes'
  const f=fixture();const result=await pageCommand('skip',{requestId:'order-a',videoId:f.ids.x});
  assert.equal(result.ok,true);assert.equal(result.skipped.requestId,'order-a');assert.equal(f.clicks,1);
  const stale=await pageCommand('skip',{requestId:'order-a',videoId:f.ids.x});assert.equal(stale.ok,false);assert.equal(f.clicks,1);
+});
+
+
+test('queue metadata validates when separate player endpoint rejects all requests',async()=>{
+ const f=fixture();let playerCalls=0;
+ f.app.networkManager.fetch=async(endpoint,body)=>{
+  if(endpoint==='/player'){playerCalls++;throw {message:'Player metadata rejected'};}
+  return {queueDatas:[{content:{playlistPanelVideoRenderer:{videoId:body.videoIds[0],isPlayable:true,title:{runs:[{text:'Chicken Attack'}]},lengthText:{simpleText:'3:42'}}}}]};
+ };
+ const result=await pageCommand('validate',{videoId:f.ids.a});assert.equal(result.ok,true);assert.equal(result.track.durationSeconds,222);assert.equal(playerCalls,0);assert.equal(f.calls.length,0);
+});
+test('validation preserves stage and plain-object rejection details',async()=>{
+ const f=fixture();f.app.networkManager.fetch=async()=>{throw {message:'Network unavailable'};};
+ const result=await pageCommand('validate',{videoId:f.ids.a});assert.equal(result.ok,false);assert.match(result.error,/добавление в очередь.*Network unavailable/);
+});
+test('native removal affects only matching upcoming track and is safe to retry',async()=>{
+ const f=fixture();const result=await pageCommand('remove',{videoId:f.ids.y});assert.equal(result.ok,true);
+ assert.deepEqual(f.state.queue.items.map(x=>x.playlistPanelVideoRenderer.videoId),[f.ids.x]);assert.equal(f.clicks,0);
+ assert.equal((await pageCommand('remove',{videoId:f.ids.y})).ok,true);assert.equal(f.calls.length,1);
+});
+test('native removal skips current track once and repeated delivery does not skip its successor',async()=>{
+ const f=fixture();assert.equal((await pageCommand('remove',{videoId:f.ids.x})).ok,true);assert.equal(f.clicks,1);
+ assert.equal((await pageCommand('remove',{videoId:f.ids.x})).ok,true);assert.equal(f.clicks,1);
 });

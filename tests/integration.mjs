@@ -20,11 +20,12 @@ try{
  const noPlayer=await fetch(base+'/api/request',{method:'POST',body:'https://youtu.be/aaaaaaaaaaa'});
  assert.equal(noPlayer.status,200);assert.equal(await noPlayer.text(),'Заказы музыки сейчас недоступны. Попробуйте позже.');
  assert.equal((await fetch(base+'/api/queue',{method:'DELETE'})).status,401);
+ assert.equal((await fetch(base+'/api/player/skip',{method:'POST'})).status,401);
  assert.equal((await fetch(base+'/api/skip',{method:'POST',headers:{Origin:'https://evil.test'}})).status,403);
  assert.equal((await fetch(base+'/api/setup',{headers:{Origin:'https://evil.test'}})).status,403);
  const hostStatus=await new Promise((resolve,reject)=>{const request=http.get(base+'/health',{headers:{Host:'evil.test'}},response=>{response.resume();resolve(response.statusCode);});request.on('error',reject);});
  assert.equal(hostStatus,403);
- const api=async(path,method='GET',body)=>{const bot=path.startsWith('/api/request')||path==='/api/skip'||path==='/api/song';const response=await fetch(base+path,{method,headers:{...(bot?{}:{'X-Api-Key':key}),'Content-Type':'text/plain'},body});assert.equal(response.status,200);return response;};
+ const api=async(path,method='GET',body)=>{const bot=path.startsWith('/api/request')||path.startsWith('/api/skip')||path==='/api/song';const response=await fetch(base+path,{method,headers:{...(bot?{}:{'X-Api-Key':key}),'Content-Type':'text/plain'},body});assert.equal(response.status,200);return response;};
  ws=new WebSocket(`ws://127.0.0.1:${port}/bridge?key=${key}`);
  await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
  const snapshot=()=>{if(ws.readyState===1)ws.send(JSON.stringify({kind:'snapshot',payload:state}));};
@@ -34,6 +35,7 @@ try{
   if(cmd.kind==='validate')result.track={videoId:cmd.payload.videoId,title:'Заказ '+cmd.payload.videoId,artist:'Автор',durationSeconds:120};
   if(cmd.kind==='insert'){inserts.push(cmd.payload.videoId);state.upcoming.unshift(cmd.payload.videoId);}
   if(cmd.kind==='skip' && state.playing){state.videoId=state.upcoming.shift();state.playlistLoaded=state.videoId==='yyyyyyyyyyy';result.skipped=cmd.payload.requestId?{requestId:cmd.payload.requestId,sessionId:state.sessionId}:null;}
+  if(cmd.kind==='remove'){if(state.videoId===cmd.payload.videoId)state.videoId=state.upcoming.shift();state.upcoming=state.upcoming.filter(id=>id!==cmd.payload.videoId);}
   ws.send(JSON.stringify({id:cmd.id,result}));snapshot();
  };
  snapshot();heartbeat=setInterval(snapshot,300);await delay(100);
@@ -48,21 +50,31 @@ try{
  assert.equal((await fetch(base+'/api/request',{method:'POST',headers:{'Content-Type':'application/json'},body:'{invalid'})).status,400);
  await delay(650);assert.equal(inserts.length,0);
  assert.equal(await(await api('/api/song')).text(),'Сейчас ничего не играет');
- assert.equal(await(await api('/api/skip','POST','')).text(),'');
+ assert.equal(await(await api('/api/player/skip','POST','')).text(),'');
  state.playing=true;state.paused=false;snapshot();await delay(1000);
  assert.deepEqual(inserts,['aaaaaaaaaaa']);
  assert.equal((await(await api('/api/state')).json()).waiting.length,2);
- await api('/api/skip','POST','');await delay(1000);
+ assert.equal((await(await api('/api/state')).json()).connected,true,'bridge must remain connected after insertion');
+ assert.match(await(await api('/api/skip','POST','')).text(),/Обновите шаблон/);
+ assert.match(await(await api('/api/skip?user=Alice','POST','')).text(),/1\/3/);
+ assert.match(await(await api('/api/skip?user=ALICE','POST','')).text(),/уже голосовали/);
+ assert.match(await(await api('/api/skip?user=Bob','POST','')).text(),/2\/3/);
+ assert.equal(state.videoId,'xxxxxxxxxxx');
+ assert.match(await(await api('/api/skip?user=Carol','POST','')).text(),/Трек пропущен/);await delay(1000);
  assert.equal(state.videoId,'aaaaaaaaaaa');assert.equal(state.playlistLoaded,false);
  assert.deepEqual(inserts,['aaaaaaaaaaa','bbbbbbbbbbb']);
  assert.match(await(await api('/api/request','POST','https://youtu.be/ccccccccccc')).text(),/Добавлено/);
- await api('/api/skip','POST','');await delay(1000);assert.equal(state.videoId,'bbbbbbbbbbb');
+ await api('/api/player/skip','POST','');await delay(1000);assert.equal(state.videoId,'bbbbbbbbbbb');
  assert.deepEqual(inserts,['aaaaaaaaaaa','bbbbbbbbbbb','ccccccccccc']);
- await api('/api/skip','POST','');await delay(100);assert.equal(state.videoId,'ccccccccccc');
- await api('/api/skip','POST','');await delay(100);assert.equal(state.videoId,'yyyyyyyyyyy');
+ await api('/api/player/skip','POST','');await delay(100);assert.equal(state.videoId,'ccccccccccc');
+ await api('/api/player/skip','POST','');await delay(100);assert.equal(state.videoId,'yyyyyyyyyyy');
  assert.equal((await(await api('/api/state')).json()).active,null);
  assert.equal((await(await api('/api/state')).json()).waiting.length,0);
  assert.equal((await(await api('/api/now')).json()).visible,true);
+ assert.match(await(await api('/api/request','POST','https://youtu.be/ddddddddddd')).text(),/Добавлено/);await delay(750);
+ const pending=await(await api('/api/state')).json();assert.ok(pending.transfer?.confirmed);
+ await api('/api/queue/'+pending.waiting[0].id,'DELETE');await delay(750);
+ const removed=await(await api('/api/state')).json();assert.equal(removed.waiting.length,0);assert.equal(removed.removals.length,0);assert.ok(!state.upcoming.includes('ddddddddddd'));
  ws.close();await delay(100);assert.equal((await(await api('/api/now')).json()).visible,false);
- console.log('PASS HTTP + WebSocket + packaged private runtime: keyless bot, optional query/JSON user, admin auth, panel, overlay, pause, FIFO, disconnect');
+ console.log('PASS HTTP + WebSocket + packaged private runtime: keyless bot, optional query/JSON user, admin auth, panel, overlay, pause, FIFO, voting, native removal, disconnect');
 }finally{clearInterval(heartbeat);ws?.close();process.kill();await new Promise(resolve=>process.once('exit',resolve));await rm(data,{recursive:true,force:true});}

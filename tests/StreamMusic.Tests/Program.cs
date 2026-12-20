@@ -222,6 +222,52 @@ await Test("Removing an active order prevents recovery and clear only clears wai
     engine.Remove(engine.View().Active!.Request.Id);engine.Observe(Snapshot(Id("y")));
     Equal(0,engine.View().Waiting.Length);Equal<ActiveRequest?>(null,engine.View().Active);
 });
+await Test("Skip needs three distinct case-insensitive voters and resets on track change",async()=>
+{
+    var (engine,bridge,_)=Create();
+    True((await engine.VoteSkipAsync("Alice")).Message.Contains("1/3"));
+    True((await engine.VoteSkipAsync("ALICE")).Message.Contains("уже голосовали"));
+    await engine.VoteSkipAsync("Bob");Equal(0,bridge.Calls.Count(x=>x.Kind=="skip"));
+    Equal("Трек пропущен.",(await engine.VoteSkipAsync("Carol")).Message);
+    await engine.VoteSkipAsync("Dave");Equal(1,bridge.Calls.Count(x=>x.Kind=="skip"));
+    engine.Observe(Snapshot(Id("y")));Equal(0,engine.View().SkipVoteCount);
+    True((await engine.VoteSkipAsync("Alice")).Message.Contains("1/3"));
+});
+await Test("Votes are ignored during pause and missing voter cannot bypass threshold",async()=>
+{
+    var (engine,bridge,_)=Create();engine.Observe(Snapshot(paused:true));await engine.VoteSkipAsync("viewer");Equal(0,engine.View().SkipVoteCount);
+    engine.Observe(Snapshot());True(!(await engine.VoteSkipAsync(null)).Ok);True(!(await engine.VoteSkipAsync("$username")).Ok);Equal(0,bridge.Calls.Count);
+});
+await Test("Failed skip preserves votes and same viewer can retry",async()=>
+{
+    var (engine,bridge,_)=Create();engine.Configure(new(SkipVotes:1));bridge.SkipFailure=true;
+    True(!(await engine.VoteSkipAsync("viewer")).Ok);Equal(1,engine.View().SkipVoteCount);
+    bridge.SkipFailure=false;True((await engine.VoteSkipAsync("viewer")).Ok);Equal(2,bridge.Calls.Count(x=>x.Kind=="skip"));
+});
+await Test("Direct panel skip does not require votes and limits persist",async()=>
+{
+    var (engine,bridge,store)=Create();True(engine.Configure(new(SkipVotes:5)).Ok);True(!engine.Configure(new(SkipVotes:0)).Ok);
+    await engine.SkipAsync(default);Equal(1,bridge.Calls.Count(x=>x.Kind=="skip"));Equal(5,new QueueEngine(store,bridge).View().Limits.SkipVotes);
+});
+await Test("Cancelled transferred order survives restart only as a pending removal",async()=>
+{
+    var (engine,bridge,store)=Create();await engine.RequestAsync(Link("a"));await engine.PumpAsync();
+    engine.Remove(engine.View().Waiting.Single().Id);Equal(0,engine.View().Waiting.Length);Equal(1,engine.View().Removals!.Length);
+    var restored=new QueueEngine(store,bridge);restored.Observe(Snapshot(upcoming:[Id("a")]));
+    True(!(await restored.RequestAsync(Link("a"))).Ok);await restored.PumpAsync();
+    Equal(0,restored.View().Removals!.Length);Equal(0,restored.View().Waiting.Length);Equal(1,bridge.Calls.Count(x=>x.Kind=="insert"));Equal(1,bridge.Calls.Count(x=>x.Kind=="remove"));
+});
+await Test("Deleting waiting-only orders does not delete unrelated playlist entries",async()=>
+{
+    var (engine,bridge,_)=Create();await engine.RequestAsync(Link("a"));engine.Remove();await engine.PumpAsync();Equal(0,bridge.Calls.Count(x=>x.Kind=="remove"));
+});
+await Test("Deletion failure remains pending and cannot resurrect an active order",async()=>
+{
+    var (engine,bridge,store)=Create();await engine.RequestAsync(Link("a"));await engine.PumpAsync();engine.Observe(Snapshot(Id("a")));
+    engine.Remove(engine.View().Active!.Request.Id);bridge.Uncertain=true;await engine.PumpAsync();
+    Equal(1,engine.View().Removals!.Length);engine.Observe(Snapshot(Id("y")));Equal(0,engine.View().Waiting.Length);
+    Equal(1,new QueueEngine(store,bridge).View().Removals!.Length);
+});
 Console.WriteLine($"PASS: {passed} scenarios");
 
 async Task Test(string name, Func<Task> run) { await run(); passed++; Console.WriteLine("PASS "+name); }
@@ -233,13 +279,14 @@ static PlayerSnapshot Snapshot(string? id=null,bool paused=false,string[]? upcom
 static (QueueEngine,FakeBridge,MemoryStore) Create(){var bridge=new FakeBridge();var store=new MemoryStore();var engine=new QueueEngine(store,bridge);engine.Observe(Snapshot());return(engine,bridge,store);}
 sealed class MemoryStore:IStateStore{private string json="{}";public SavedState Load()=>JsonSerializer.Deserialize<SavedState>(json)!;public void Save(SavedState state)=>json=JsonSerializer.Serialize(state);}
 sealed class FakeBridge:IBrowserBridge{
- public bool ConfirmSkip=true;public Func<Task>? BeforeSkip;
+ public bool SkipFailure;public bool ConfirmSkip=true;public Func<Task>? BeforeSkip;
  public bool Connected{get;set;}=true;public int Duration=100;public bool ValidationFailure;public bool Uncertain;public int ValidationDelay;
  public List<(string Kind,string Id)> Calls=[];
  public async Task<CommandResult> SendAsync(string kind,object payload,string? operationId=null,CancellationToken cancellation=default){
   var json=JsonSerializer.SerializeToElement(payload);var id=json.TryGetProperty("videoId",out var value)?value.GetString()!:"";Calls.Add((kind,id));
   if(kind=="validate" && ValidationDelay>0)await Task.Delay(ValidationDelay);
   if(kind=="skip"){
+      if(SkipFailure)return new(false,"Skip failed");
       if(BeforeSkip is not null)await BeforeSkip();
       if(ConfirmSkip && json.TryGetProperty("requestId",out var requestId) && requestId.ValueKind==JsonValueKind.String)
           return new(true,Skipped:new(requestId.GetString()!,"tab1"));

@@ -13,6 +13,10 @@ public sealed class QueueEngine
     private string? problem;
     private int pumping;
     private bool skipping;
+    private readonly HashSet<string> voters = new(StringComparer.OrdinalIgnoreCase);
+    private string voteTrack = "";
+    private bool voteCompleted;
+    private DateTimeOffset removalRetryAt = DateTimeOffset.MinValue;
     private DateTimeOffset retryAt = DateTimeOffset.MinValue;
 
     public QueueEngine(IStateStore store, IBrowserBridge bridge, TimeProvider? time = null)
@@ -35,7 +39,7 @@ public sealed class QueueEngine
     public PanelState View()
     {
         lock (gate) return new(Fresh, Fresh ? player : new(), state.Waiting.ToArray(), state.Limits,
-            state.Transfer, state.Events.ToArray(), problem, state.Active);
+            state.Transfer, state.Events.ToArray(), problem, state.Active, state.Removals.ToArray(), voters.Count);
     }
     public void Disconnect() { lock (gate) seenAt = DateTimeOffset.MinValue; }
     public void Observe(PlayerSnapshot snapshot)
@@ -43,6 +47,9 @@ public sealed class QueueEngine
         lock (gate)
         {
             player = snapshot; seenAt = time.GetUtcNow();
+            var identity = snapshot.SessionId + ":" + snapshot.VideoId;
+            if (snapshot.VideoId.Length > 0 && voteTrack != identity)
+            { voteTrack = identity; voters.Clear(); voteCompleted = false; }
             if (snapshot.CompletionProtocol < 1)
             {
                 problem = "Перезагрузите расширение Stream Music в chrome://extensions для учёта окончания заказов.";
@@ -129,7 +136,11 @@ public sealed class QueueEngine
                 if (rejection is not null) return rejection;
                 if (session != player.SessionId) return new(false, "Подключённая вкладка изменилась. Повторите заказ.");
                 if (!validation.Ok || validation.Track is null)
+                {
+                    Event($"Проверка {id}: {validation.Error}; метаданные: {(validation.Track is null ? "нет" : "есть")}");
+                    Save();
                     return new(false, string.IsNullOrWhiteSpace(validation.Error) ? "Не удалось проверить трек. Повторите запрос." : validation.Error);
+                }
                 var track = validation.Track;
                 if (track.VideoId != id || track.DurationSeconds <= 0 || track.DurationSeconds > state.Limits.MaxDurationSeconds)
                     return new(false, $"Трек недоступен или длиннее {state.Limits.MaxDurationSeconds / 60.0:g} мин.");
@@ -142,6 +153,8 @@ public sealed class QueueEngine
     }
     private Reply? CanAccept(string id)
     {
+        if (state.Removals.Any(x => x.Request.Track.VideoId == id))
+            return new(false, "Предыдущий заказ этого трека ещё удаляется из YouTube. Попробуйте позже.");
         if (!Fresh || !HasPlaylistContext || !(player.Playing || player.Paused))
             return new(false, "Заказы музыки сейчас недоступны. Попробуйте позже.");
         if (state.Waiting.Any(x => x.Track.VideoId == id) || state.Transfer?.VideoId == id || state.Active?.Request.Track.VideoId == id)
@@ -154,6 +167,37 @@ public sealed class QueueEngine
         if (Interlocked.Exchange(ref pumping, 1) != 0) return;
         try
         {
+            PendingRemoval? removal;
+            string removalSession;
+            lock (gate)
+            {
+                removal = state.Removals.FirstOrDefault();
+                removalSession = player.SessionId;
+                if (removal is not null && (!Fresh || skipping || !player.QueueReadable || time.GetUtcNow() < removalRetryAt)) return;
+                if (removal is not null) skipping = true;
+            }
+            if (removal is not null)
+            {
+                CommandResult removalResult;
+                try { removalResult = await bridge.SendAsync("remove", new { videoId = removal.Request.Track.VideoId }, cancellation: cancellation); }
+                finally { lock (gate) skipping = false; }
+                lock (gate)
+                {
+                    if (removalResult.Ok && player.SessionId == removalSession && Fresh)
+                    {
+                        state.Removals.RemoveAll(x => x.Request.Id == removal.Request.Id);
+                        Event("Удаление из YouTube подтверждено: " + removal.Request.Track.Title);
+                        removalRetryAt = DateTimeOffset.MinValue;
+                    }
+                    else
+                    {
+                        problem = "Удаление из YouTube ожидает подтверждения: " + removalResult.Error;
+                        removalRetryAt = time.GetUtcNow().AddSeconds(5);
+                    }
+                    Save();
+                }
+                return;
+            }
             ActiveRequest? active;
             lock (gate)
             {
@@ -208,12 +252,18 @@ public sealed class QueueEngine
     {
         lock (gate)
         {
+            var removed = state.Waiting.Where(x => id is null || x.Id == id).ToList();
+            if (id is not null && state.Active?.Request.Id == id) removed.Add(state.Active.Request);
+            foreach (var item in removed)
+                if ((state.Transfer?.RequestId == item.Id || state.Active?.Request.Id == item.Id || state.PlaybackSessions.ContainsKey(item.Id))
+                    && !state.Removals.Any(x => x.Request.Id == item.Id)) state.Removals.Add(new(item));
             if (id is null) state.Waiting.Clear(); else state.Waiting.RemoveAll(x => x.Id == id);
             foreach (var trackedId in state.PlaybackSessions.Keys.ToArray())
                 if (trackedId == id || (id is null && trackedId != state.Active?.Request.Id)) state.PlaybackSessions.Remove(trackedId);
             if (id is null || state.Transfer?.RequestId == id) state.Transfer = null;
             if (id is not null && state.Active?.Request.Id == id) state.Active = null;
-            Save(); return new(true, "Очередь ожидания обновлена.");
+            removalRetryAt = DateTimeOffset.MinValue;
+            Save(); return new(true, state.Removals.Count > 0 ? "Заказ отменён. Удаление из YouTube ожидает подтверждения." : "Очередь ожидания обновлена.");
         }
     }
     public Reply ResolveTransfer(bool delivered)
@@ -230,8 +280,8 @@ public sealed class QueueEngine
     }
     public Reply Configure(Limits limits)
     {
-        if (limits.QueueLimit is < 1 or > 1000 || limits.MaxDurationSeconds is < 1 or > 86400)
-            return new(false, "Лимит очереди: 1–1000; длительность: 1–86400 секунд.");
+        if (limits.QueueLimit is < 1 or > 1000 || limits.MaxDurationSeconds is < 1 or > 86400 || limits.SkipVotes is < 1 or > 1000)
+            return new(false, "Лимит очереди: 1–1000; длительность: 1–86400 секунд; голосов за пропуск: 1–1000.");
         lock (gate) { state.Limits = limits; Save(); }
         return new(true, "Настройки сохранены.");
     }
@@ -241,13 +291,33 @@ public sealed class QueueEngine
             ? $"{player.Title} — {player.Artist} https://music.youtube.com/watch?v={player.VideoId}"
             : "Сейчас ничего не играет";
     }
-    public async Task<Reply> SkipAsync(CancellationToken cancellation)
+    public async Task<Reply> VoteSkipAsync(string? user, CancellationToken cancellation = default)
+    {
+        string identity;
+        lock (gate)
+        {
+            if (!Fresh || !player.Playing) return new(true, "");
+            if (string.IsNullOrWhiteSpace(user) || user.Length > 100 || user.Any(char.IsControl) || user.Contains('$'))
+                return new(false, "Не передан идентификатор зрителя. Обновите шаблон команды !skip.");
+            if (voteCompleted) return new(true, "Трек уже пропущен. Ожидаем обновления плеера.");
+            var added = voters.Add(user.Trim());
+            if (voters.Count < state.Limits.SkipVotes)
+                return new(true, added ? $"Голос принят: {voters.Count}/{state.Limits.SkipVotes}." : "Вы уже голосовали за пропуск этого трека.");
+            identity = voteTrack;
+        }
+        var result = await SkipAsync(cancellation, identity);
+        lock (gate) if (result.Ok && result.Message == "Трек пропущен." && voteTrack == identity) voteCompleted = true;
+        return result;
+    }
+    public async Task<Reply> SkipAsync(CancellationToken cancellation, string? expectedIdentity = null)
     {
         ActiveRequest? active; string videoId; string session;
         lock (gate)
         {
             if (!Fresh || !player.Playing) return new(true, "");
+            if (expectedIdentity is not null && (voteTrack != expectedIdentity || voteCompleted)) return new(false, "Трек уже изменился или пропущен.");
             if (skipping) return new(false, "Предыдущий пропуск ещё выполняется.");
+            if (Volatile.Read(ref pumping) != 0) return new(false, "Очередь обновляется. Повторите пропуск через секунду.");
             skipping = true;
             active = state.Active; videoId = player.VideoId; session = player.SessionId;
         }
@@ -257,6 +327,7 @@ public sealed class QueueEngine
         lock (gate)
         {
             skipping = false;
+            if (result.Ok && expectedIdentity is not null && voteTrack == expectedIdentity) voteCompleted = true;
             if (result.Ok && active is not null && result.Skipped is { } fact && fact.RequestId == active.Request.Id && fact.SessionId == session)
             {
                 if (state.Active?.Request.Id == active.Request.Id) state.Active = null;

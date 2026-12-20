@@ -43,10 +43,10 @@ export async function pageCommand(kind: string, payload: any = {}, operationId =
     return {videoId:current(), title:data.title ?? '', artist:data.author ?? '',
       thumbnail:thumbnails.at(-1)?.url ?? (current() ? `https://i.ytimg.com/vi/${current()}/hqdefault.jpg` : ''),
       playing:playing(), paused:playerState === 2, playlistLoaded:!!playlistId && !!current() && [1,2,3].includes(playerState),
-      queueReadable:view.readable, upcoming:view.upcoming, sessionId:session, ended:[...facts], completionProtocol:1,
+      queueReadable:view.readable, upcoming:view.upcoming, sessionId:session, ended:[...facts], completionProtocol:1, adapterVersion:'0.2.0',
       error:!player ? 'Плеер не найден' : !store ? 'Очередь YouTube Music пока недоступна' : ''};
   }
-  if (!player || !app?.networkManager?.fetch) return fail('Откройте YouTube Music и запустите плейлист.');
+  if (!player) return fail('Откройте YouTube Music и запустите плейлист.');
   if (kind === 'watch') {
     if (!media || current() !== payload.videoId || !playing()) return fail('Заказ пока не воспроизводится.');
     root.__streamMusicWatched = {requestId:payload.requestId,videoId:payload.videoId};
@@ -67,19 +67,66 @@ export async function pageCommand(kind: string, payload: any = {}, operationId =
   }
   const videoId = payload.videoId;
   if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId ?? '')) return fail('Некорректная ссылка.');
+  if (kind === 'remove') {
+    if (!queueView().readable) return fail('Очередь YouTube пока не прочитана.');
+    if (current() === videoId) {
+      const next = document.querySelector<HTMLButtonElement>('.next-button.ytmusic-player-bar');
+      if (!next || next.disabled || next.getAttribute('aria-disabled') === 'true') return fail('Следующий трек недоступен.');
+      next.click();
+      for (let attempt = 0; attempt < 30 && current() === videoId; attempt++) await new Promise(resolve => setTimeout(resolve, 100));
+      if (!current() || current() === videoId) return fail('Пропуск удалённого заказа не подтверждён.');
+    }
+    if (typeof queue?.dispatch !== 'function') return fail('Интерфейс удаления очереди YouTube изменился.');
+    // Same native REMOVE_ITEM action used by pear-devs/pear-desktop src/renderer.ts.
+    // Resolve the index immediately before dispatch and verify the resulting queue.
+    const list = items();
+    const selected = list.findIndex((entry: any) => unwrap(entry)?.selected);
+    if (selected < 0) return fail('Текущий элемент очереди не определён.');
+    const index = list.findIndex((entry: any, index: number) => index > selected && unwrap(entry)?.videoId === videoId);
+    if (index < 0) return {ok:true};
+    queue.dispatch({type:'REMOVE_ITEM',payload:index});
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 80));
+      const remaining = items();
+      const now = remaining.findIndex((entry: any) => unwrap(entry)?.selected);
+      if (now >= 0 && current() !== videoId && !remaining.slice(now + 1).some((entry: any) => unwrap(entry)?.videoId === videoId)) return {ok:true};
+    }
+    return fail('Удаление из очереди YouTube не подтверждено.');
+  }
+
   const deadline = Date.now() + 4500;
   const request = async (endpoint: string, body: any) => {
     let timer: ReturnType<typeof setTimeout>;
     try {
+      if (typeof app?.networkManager?.fetch !== 'function') throw Error('Интерфейс проверки YouTube Music недоступен. Обновите вкладку.');
       const result = await Promise.race([
         app.networkManager.fetch(endpoint, body),
         new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Проверка не завершилась. Повторите запрос.')), Math.max(1, deadline - Date.now())); })
       ]);
-      return (result as any)?.data ?? result;
+      let data = (result as any)?.data ?? result;
+      if (typeof data?.json === 'function') data = await data.json();
+      if (typeof data === 'string') data = JSON.parse(data);
+      if (!data || typeof data !== 'object') throw Error('YouTube вернул пустой ответ.');
+      return data;
     } finally { clearTimeout(timer!); }
   };
   if (kind === 'validate') {
+    let stage = 'добавление в очередь';
     try {
+      // Validate with the same endpoint used for insertion. A separate /player
+      // request is unnecessary when the queue already supplies playable metadata.
+      const queued = await request('/music/get_queue', {videoIds:[videoId]});
+      const renderer = queued?.queueDatas?.map((entry: any) => unwrap(entry?.content)).find((entry: any) => entry?.videoId === videoId);
+      if (!renderer || renderer.isPlayable === false) return fail('Трек нельзя добавить в YouTube Music.');
+      const durationText = text(renderer.lengthText);
+      const parts = /^\d{1,3}:\d{2}(?::\d{2})?$/.test(durationText) ? durationText.split(':').map(Number) : [];
+      const queueDuration = parts.length && parts.slice(1).every((part: number) => part < 60) ? parts.reduce((total: number, part: number) => total * 60 + part, 0) : 0;
+      const badges = JSON.stringify(renderer.badges ?? []);
+      if (renderer.isLive === true || /LIVE|live_now/i.test(badges)) return fail('Эфиры и треки без известной длительности не принимаются.');
+      if (renderer.isPlayable === true && queueDuration > 0 && text(renderer.title))
+        return {ok:true,track:{videoId,title:text(renderer.title),artist:text(renderer.longBylineText) || text(renderer.shortBylineText),durationSeconds:queueDuration,
+          thumbnail:renderer.thumbnail?.thumbnails?.at(-1)?.url ?? ''}};
+      stage = 'метаданные';
       const response = await request('/player', {videoId});
       const details = response?.videoDetails;
       if (response?.playabilityStatus?.status !== 'OK' || !details || details.videoId !== videoId)
@@ -87,12 +134,13 @@ export async function pageCommand(kind: string, payload: any = {}, operationId =
       const durationSeconds = Number(details.lengthSeconds);
       if (details.isLiveContent || response?.microformat?.playerMicroformatRenderer?.liveBroadcastDetails || !Number.isInteger(durationSeconds) || durationSeconds <= 0)
         return fail('Эфиры и треки без известной длительности не принимаются.');
-      const queued = await request('/music/get_queue', {videoIds:[videoId]});
-      const renderer = unwrap(queued?.queueDatas?.[0]?.content);
-      if (!renderer || renderer.videoId !== videoId || renderer.isPlayable === false) return fail('Трек нельзя добавить в YouTube Music.');
       return {ok:true, track:{videoId, title:details.title || text(renderer.title), artist:details.author || text(renderer.longBylineText), durationSeconds,
         thumbnail:details.thumbnail?.thumbnails?.at(-1)?.url ?? ''}};
-    } catch (error) { return fail(error instanceof Error ? error.message : 'Не удалось проверить трек.'); }
+    } catch (error) {
+      const value = error as any;
+      const detail = typeof value === 'string' ? value : value?.message || value?.error?.message || value?.reason || (value?.status ? `HTTP ${value.status}` : 'YouTube отклонил запрос без описания причины');
+      return fail(`Не удалось проверить трек (${stage}): ${String(detail).slice(0,300)}`);
+    }
   }
   if (kind === 'insert') {
     if (receipts.has(operationId)) return receipts.get(operationId);

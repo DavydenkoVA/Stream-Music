@@ -16,7 +16,7 @@ for(const name of ['song','skip','request']){
  const reset=clone(find('SpecialIdentifierActionModel'));
  Object.assign(reset,{ID:guid(name+'/reset'),Name:'Пометить отсутствие ответа',SpecialIdentifierName:'webrequestresult',ReplacementText:noResponse,MakeGloballyUsable:false,ShouldProcessMath:false,ReplaceSpecialIdentifiersInFunctions:false});
  const request=clone(find('WebRequestActionModel'));
- Object.assign(request,{ID:guid(name+'/http'),Name:'Stream Music: '+name,Url:`http://127.0.0.1:17845/api/${name}`+(name==='request'?'?user=$userdisplayname':''),ResponseType:0,HttpMethod:name==='song'?0:1,RequestBody:name==='request'?'$allargs':''});
+ Object.assign(request,{ID:guid(name+'/http'),Name:'Stream Music: '+name,Url:`http://127.0.0.1:17845/api/${name}`+(name==='request'?'?user=$userdisplayname':name==='skip'?'?user=$username':''),ResponseType:0,HttpMethod:name==='song'?0:1,RequestBody:name==='request'?'$allargs':''});
  request.CustomHeaders={$type:request.CustomHeaders.$type};
  // Installed Mix It Up 1.6.x cannot override Content-Type. The local API accepts
  // a raw URL even when the bot labels it application/json; no custom header needed.

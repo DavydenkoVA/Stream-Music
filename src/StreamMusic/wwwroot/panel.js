@@ -13,10 +13,17 @@ async function refresh() {
     $('connection').textContent = s.connected ? 'Вкладка подключена' : 'Вкладка не подключена';
     $('connection').classList.toggle('online', s.connected);
     $('selectedTab').textContent = s.connected && s.player.tabId != null
-      ? `Подключена вкладка: ${s.player.tabTitle || 'YouTube Music'} (ID ${s.player.tabId}). Переключить — в расширении Chrome.`
+      ? `Подключена вкладка: ${s.player.tabTitle || 'YouTube Music'} (ID ${s.player.tabId}). Расширение: ${s.player.adapterVersion || 'старая версия — перезагрузите расширение'}. Переключить — в расширении Chrome.`
       : 'Ожидание вкладки YouTube Music. Выбор вкладки доступен в расширении Chrome.';
     $('selectedTab').title = s.player.tabUrl || '';
     $('playback').textContent = s.player.playing ? 'СЕЙЧАС ИГРАЕТ' : s.player.paused ? 'ПАУЗА' : 'ОЖИДАНИЕ ПЛЕЙЛИСТА';
+    $('skipNow').disabled = !s.connected || !s.player.playing;
+    $('voteCount').textContent = `Голосов за пропуск: ${s.skipVoteCount ?? 0}/${s.limits.skipVotes ?? 3}`;
+    $('pendingRemovals').replaceChildren(...(s.removals ?? []).map(value => {
+      const p = document.createElement('p');
+      p.textContent = `${value.request.track.title} — удаление из YouTube ожидает ${s.connected ? 'подтверждения' : 'подключения'}`;
+      return p;
+    }));
     $('title').textContent = s.player.title || 'Запустите плейлист в YouTube Music';
     $('artist').textContent = s.player.artist || s.player.error || '';
     if (safeCover(s.player.thumbnail)) $('cover').src = s.player.thumbnail; else $('cover').removeAttribute('src');
@@ -26,7 +33,7 @@ async function refresh() {
     $('problemBox').hidden = !s.problem;
     $('problem').textContent = s.problem || '';
     $('delivered').hidden = $('retry').hidden = !s.transfer || s.transfer.confirmed;
-    if (!settingsLoaded) { $('limit').value = s.limits.queueLimit; $('duration').value = s.limits.maxDurationSeconds / 60; settingsLoaded = true; }
+    if (!settingsLoaded) { $('limit').value = s.limits.queueLimit; $('duration').value = s.limits.maxDurationSeconds / 60; $('skipVotes').value = s.limits.skipVotes ?? 3; settingsLoaded = true; }
     const transferringId = s.transfer?.requestId;
     const signature = JSON.stringify([s.waiting, s.active, s.transfer]);
     if (signature !== lastQueue) {
@@ -62,7 +69,7 @@ async function refresh() {
         const button = document.createElement('button'); button.className = 'queue-remove'; button.type = 'button'; button.textContent = 'Удалить';
         button.setAttribute('aria-label',`Удалить из ожидания: ${item.track.title}`);
         button.disabled = false;
-        button.title = 'Забыть заказ и не восстанавливать его. Уже вставленный трек останется в YouTube.';
+        button.title = 'Отменить заказ, удалить из очереди YouTube или пропустить, если играет.';
         button.onclick = async () => {
           button.disabled = true;
           try { await action(() => api(`/api/queue/${encodeURIComponent(item.id)}`, 'DELETE')); }
@@ -75,8 +82,9 @@ async function refresh() {
   } catch { $('connection').textContent = 'Приложение недоступно'; $('connection').classList.remove('online'); }
 }
 async function action(fn) { try { const result = await fn(); message(typeof result === 'string' ? result : result.message); await refresh(); } catch (e) { message(e.message); } }
-$('clear').onclick = () => { if (confirm('Удалить все ожидающие заказы? Уже переданный трек останется в плеере.')) action(() => api('/api/queue','DELETE')); };
-$('settings').onsubmit = e => { e.preventDefault(); action(() => api('/api/settings','PUT',{queueLimit:Number($('limit').value), maxDurationSeconds:Math.round(Number($('duration').value)*60)})); };
+$('skipNow').onclick = () => action(() => api('/api/player/skip','POST',undefined,true));
+$('clear').onclick = () => { if (confirm('Удалить все ожидающие заказы, включая переданный в очередь YouTube?')) action(() => api('/api/queue','DELETE')); };
+$('settings').onsubmit = e => { e.preventDefault(); action(() => api('/api/settings','PUT',{queueLimit:Number($('limit').value), maxDurationSeconds:Math.round(Number($('duration').value)*60),skipVotes:Number($('skipVotes').value)})); };
 $('request').onsubmit = e => {
   e.preventDefault();
   const user = $('requestUser').value.trim();

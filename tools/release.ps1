@@ -1,6 +1,6 @@
-param([string]$Version = '0.1.0')
+param([string]$Version = '0.2.0')
 $ErrorActionPreference = 'Stop'
-if ($Version -ne '0.1.0') { throw 'Update installer and documentation version before releasing another version.' }
+if ($Version -ne '0.2.0') { throw 'Update installer and documentation version before releasing another version.' }
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
 $buildRoot = Join-Path $root ('.build\release-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0,6))
